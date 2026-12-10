@@ -24,6 +24,7 @@ import androidx.appcompat.app.AlertDialog;
 import com.hippo.ehviewer.AppConfig;
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
+import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhClient;
 import com.hippo.ehviewer.client.EhRequest;
 import com.hippo.ehviewer.client.data.TorrentDownloadMessage;
@@ -321,12 +322,12 @@ class TorrentDownloadController {
             try {
                 String url = torrentList[position].url;
                 String name = DownloadTorrentManager.createTorrentFileName(torrentList[position].name, url);
-                File torrentDir = AppConfig.getTorrentDir();
-                if (torrentDir == null) {
+                // ★ 个性化改造：优先用自定义路径；默认值走上游 AppConfig.getTorrentDir()（含无公共存储权限的回退）
+                String path = Settings.getTorrentSavePath();
+                if (path == null || path.length() == 0) {
                     Toast.makeText(context, R.string.directory_not_writable, Toast.LENGTH_SHORT).show();
                     return;
                 }
-                String path = torrentDir.getPath();
                 DownloadTorrentManager downloadTorrentManager = DownloadTorrentManager.get(okHttpClient);
                 if (!EhApplication.addDownloadTorrent(context, url)) {
                     Toast.makeText(context, R.string.downloading, Toast.LENGTH_LONG).show();

@@ -48,6 +48,7 @@ import com.hippo.unifile.UniFile;
 import com.hippo.util.ExceptionUtils;
 import com.hippo.yorozuya.IOUtils;
 
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -69,8 +70,11 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     private static final int REQUEST_CODE_PICK_DOWNLOAD_IMPORT_FILE = 2;
     private static final int REQUEST_CODE_WRITE_EXTERNAL_STORAGE = 3;
     private static final String KEY_AWAITING_ALL_FILES_ACCESS = "awaiting_all_files_access";
+    // ★ 个性化改造：种子保存路径选择（requestCode 用 4，避免与 WRITE_EXTERNAL_STORAGE 的 3 冲突）
+    private static final int REQUEST_CODE_PICK_TORRENT_DIR = 4;
 
     public static final String KEY_DOWNLOAD_LOCATION = "download_location";
+    public static final String KEY_TORRENT_SAVE_PATH = "torrent_save_path";
     public static final String KEY_EXPORT_DOWNLOAD_ITEMS = "export_download_items";
     public static final String KEY_IMPORT_DOWNLOAD_ITEMS = "import_download_items";
     public static final String KEY_CLEAN_INVALID_DOWNLOAD = "clean_invalid_download";
@@ -121,6 +125,10 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         }
     }
 
+    // ★ 个性化改造：种子保存路径项
+    @Nullable
+    private Preference mTorrentSavePath;
+
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
         addPreferencesFromResource(R.xml.download_settings);
@@ -130,6 +138,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         Preference imageResolution = findPreference(Settings.KEY_IMAGE_RESOLUTION);
         Preference downloadTimeout = findPreference(Settings.KEY_DOWNLOAD_TIMEOUT);
         mDownloadLocation = findPreference(KEY_DOWNLOAD_LOCATION);
+        mTorrentSavePath = findPreference(KEY_TORRENT_SAVE_PATH);
         Preference exportDownloadItems = findPreference(KEY_EXPORT_DOWNLOAD_ITEMS);
         Preference importDownloadItems = findPreference(KEY_IMPORT_DOWNLOAD_ITEMS);
         Preference cleanInvalidDownload = findPreference(KEY_CLEAN_INVALID_DOWNLOAD);
@@ -137,6 +146,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         Preference imageResolutionPref = findPreference(Settings.KEY_IMAGE_RESOLUTION);
 
         onUpdateDownloadLocation();
+        onUpdateTorrentSavePath();
 
         // Initialize summaries with current settings
         if (downloadThread != null) {
@@ -167,6 +177,9 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         if (mDownloadLocation != null) {
             mDownloadLocation.setOnPreferenceClickListener(this);
         }
+        if (mTorrentSavePath != null) {
+            mTorrentSavePath.setOnPreferenceClickListener(this);
+        }
         if (exportDownloadItems != null) {
             exportDownloadItems.setOnPreferenceClickListener(this);
         }
@@ -182,6 +195,25 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
     public void onDestroy() {
         super.onDestroy();
         mDownloadLocation = null;
+        mTorrentSavePath = null;
+    }
+
+    /**
+     * ★ 个性化改造：刷新种子保存路径项的摘要。
+     * 显示实际生效路径；未自定义时加「（默认）」后缀。
+     */
+    public void onUpdateTorrentSavePath() {
+        if (mTorrentSavePath == null) {
+            return;
+        }
+        String path = Settings.getTorrentSavePath();
+        if (Settings.isTorrentSavePathDefault()) {
+            mTorrentSavePath.setSummary(
+                    getString(R.string.settings_download_torrent_save_path_default, path));
+        } else {
+            mTorrentSavePath.setSummary(
+                    getString(R.string.settings_download_torrent_save_path_summary, path));
+        }
     }
 
     public void onUpdateDownloadLocation() {
@@ -207,6 +239,11 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
             } else {
                 showDirPickerDialogL();
             }
+            return true;
+        } else if (KEY_TORRENT_SAVE_PATH.equals(key)) {
+            // ★ 个性化改造：种子路径走纯文件系统目录选择（DownloadTorrentManager 用 FileOutputStream，
+            //   不认 SAF 的 content:// Uri），所以只能用 DirPickerActivity。
+            showTorrentDirPicker();
             return true;
         } else if (KEY_EXPORT_DOWNLOAD_ITEMS.equals(key)) {
             exportDownloadItems();
@@ -304,6 +341,42 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         }
     }
 
+    /**
+     * ★ 个性化改造：种子保存路径的目录选择。
+     * 当前值已自定义时，点一下弹「选择目录 / 恢复默认」；用默认值时直接开选择器。
+     */
+    private void showTorrentDirPicker() {
+        if (Settings.isTorrentSavePathDefault()) {
+            openTorrentDirPicker();
+            return;
+        }
+        new AlertDialog.Builder(requireActivity())
+                .setTitle(R.string.settings_download_torrent_save_path)
+                .setMessage(Settings.getTorrentSavePath())
+                .setPositiveButton(R.string.settings_download_torrent_save_path_reset,
+                        (dialog, which) -> {
+                            Settings.putTorrentSavePath(null);
+                            onUpdateTorrentSavePath();
+                        })
+                .setNegativeButton(R.string.settings_download_continue,
+                        (dialog, which) -> openTorrentDirPicker())
+                .setNeutralButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void openTorrentDirPicker() {
+        // DirExplorer.setCurrentFile() 只在 file.isDirectory() 时才生效，
+        // 目录不存在会静默停在存储根目录 ⇒ 先确保目录存在。
+        File current = new File(Settings.getTorrentSavePath());
+        if (!current.isDirectory()) {
+            //noinspection ResultOfMethodCallIgnored
+            current.mkdirs();
+        }
+        Intent intent = new Intent(getActivity(), DirPickerActivity.class);
+        intent.putExtra(DirPickerActivity.KEY_FILE_URI, Uri.fromFile(current));
+        startActivityForResult(intent, REQUEST_CODE_PICK_TORRENT_DIR);
+    }
+
     private void openDirPickerL() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         try {
@@ -399,6 +472,29 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
             case REQUEST_CODE_PICK_DOWNLOAD_IMPORT_FILE: {
                 if (resultCode == Activity.RESULT_OK) {
                     new ImportDownloadTask(this, data.getData()).execute();
+                }
+                break;
+            }
+            case REQUEST_CODE_PICK_TORRENT_DIR: {
+                // ★ 个性化改造：DirPickerActivity 用 Uri.fromFile(dir) 返回，取 path 即绝对路径
+                if (resultCode == Activity.RESULT_OK) {
+                    Uri dirUri = data.getData();
+                    String dirPath = dirUri != null ? dirUri.getPath() : null;
+                    if (dirPath == null || dirPath.length() == 0) {
+                        Toast.makeText(getActivity(),
+                                R.string.settings_download_torrent_save_path_not_writable,
+                                Toast.LENGTH_SHORT).show();
+                    } else {
+                        File dir = new File(dirPath);
+                        if (!dir.isDirectory() || !dir.canWrite()) {
+                            Toast.makeText(getActivity(),
+                                    R.string.settings_download_torrent_save_path_not_writable,
+                                    Toast.LENGTH_SHORT).show();
+                        } else {
+                            Settings.putTorrentSavePath(dir.getAbsolutePath());
+                            onUpdateTorrentSavePath();
+                        }
+                    }
                 }
                 break;
             }
