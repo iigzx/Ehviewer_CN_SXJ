@@ -79,6 +79,8 @@ jobs:
           find ./app/build/outputs -name "*.apk" -printf "%p  %s bytes\n" || true
 
       # ★ 签名自检：签名配置生效时产物名不含 -unsigned；这里直接打印证书指纹
+      #   ⚠️ 必须 --min-sdk-version 24：minSdk=23 但 V1 签名关了（V2+V3-only），
+      #      apksigner 默认按 manifest 的 23 去查 V1 的 META-INF/MANIFEST.MF ⇒ 假报 "DOES NOT VERIFY"
       - name: Verify APK signature
         if: always()
         run: |
@@ -86,7 +88,7 @@ jobs:
           for apk in $(find ./app/build/outputs/apk -name '*.apk' 2>/dev/null); do
             echo "== $apk"
             if [ -n "$APKSIGNER" ]; then
-              "$APKSIGNER" verify --print-certs "$apk" 2>&1 | head -8 || echo ">>> 未签名或校验失败"
+              "$APKSIGNER" verify --min-sdk-version 24 --print-certs "$apk" 2>&1 | head -8 || echo ">>> 未签名或校验失败"
             else
               echo "(找不到 apksigner)"
             fi
