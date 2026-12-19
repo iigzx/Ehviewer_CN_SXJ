@@ -417,6 +417,9 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
 
         val finish = info.state == DownloadInfo.STATE_FINISH
         val gid = info.gid
+        // ★ 失败原因（只在内存：DownloadManager.getLastErrorSummary）
+        val reason: String? = if (finish) null else mDownloadManager?.getLastErrorSummary(gid)
+        sItemReasonArray.put(gid, reason)
         val index = sItemStateArray.indexOfKey(gid)
         if (index < 0) { // Not contain
             sItemStateArray.put(gid, finish)
@@ -464,7 +467,7 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
                     text = getString(
                         R.string.stat_download_done_line_failed,
                         sItemTitleArray.valueAt(0)
-                    )
+                    ) + failureReasonSuffix(sItemReasonArray.valueAt(0))
                 } else {
                     Log.d("TAG", "WTF, sItemTitleArray is null")
                     text = getString(R.string.error_unknown)
@@ -479,10 +482,16 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
             needStyle = true
         }
 
-        val style: NotificationCompat.InboxStyle?
+        // 全部失败时标题改成「下载失败」，否则保持「下载结束」
+        val allFailed = sFinishedCount == 0 && sFailedCount != 0
+        val notificationTitle = getString(
+            if (allFailed) R.string.stat_download_failed_title else R.string.stat_download_done_title
+        )
+
+        val style: NotificationCompat.Style?
         if (needStyle) {
-            style = NotificationCompat.InboxStyle()
-            style.setBigContentTitle(getString(R.string.stat_download_done_title))
+            val inboxStyle = NotificationCompat.InboxStyle()
+            inboxStyle.setBigContentTitle(notificationTitle)
             val stateArray = sItemStateArray
             val titleArray = sItemTitleArray
             var i = 0
@@ -495,19 +504,23 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
                     i++
                     continue
                 }
-                style.addLine(
-                    getString(
-                        if (fin) R.string.stat_download_done_line_succeeded else R.string.stat_download_done_line_failed,
-                        title
-                    )
+                val line = getString(
+                    if (fin) R.string.stat_download_done_line_succeeded else R.string.stat_download_done_line_failed,
+                    title
                 )
+                inboxStyle.addLine(if (fin) line else line + failureReasonSuffix(sItemReasonArray[id]))
                 i++
             }
+            style = inboxStyle
+        } else if (sFinishedCount == 0 && sFailedCount == 1) {
+            // 单条失败：BigTextStyle 才能把「标题 + 原因」整句显示出来
+            style = NotificationCompat.BigTextStyle().bigText(text)
         } else {
             style = null
         }
 
-        mDownloadedBuilder!!.setContentText(text)
+        mDownloadedBuilder!!.setContentTitle(notificationTitle)
+            .setContentText(text)
             .setStyle(style)
             .setWhen(System.currentTimeMillis())
             .setNumber(sDownloadedCount)
@@ -516,6 +529,10 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
 
         checkStopSelf()
     }
+
+    /** 失败原因后缀：有原因拼成 " · 原因"，没有就是空串。 */
+    private fun failureReasonSuffix(reason: String?): String =
+        if (reason.isNullOrEmpty()) "" else " · $reason"
 
     override fun onCancel(info: DownloadInfo) {
         if (mNotifyManager == null) {
@@ -808,6 +825,9 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
             SparseJBArray()
         private val sItemTitleArray =
             SparseJLArray<String>()
+        // ★ gid → 失败原因（null = 成功或没有原因）
+        private val sItemReasonArray =
+            SparseJLArray<String>()
 
         private var sFailedCount = 0
         private var sFinishedCount = 0
@@ -819,6 +839,7 @@ class DownloadService : Service(), DownloadManager.DownloadListener {
             sDownloadedCount = 0
             sItemStateArray.clear()
             sItemTitleArray.clear()
+            sItemReasonArray.clear()
         }
     }
 }

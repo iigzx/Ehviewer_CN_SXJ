@@ -293,13 +293,19 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
 
             DownloadInfo.STATE_DOWNLOAD -> bindProgress(holder, info)
             DownloadInfo.STATE_FAILED -> {
-                val text: String?
+                val text: String
                 if (info.legacy <= 0) {
                     text = resources.getString(R.string.download_state_failed)
                 } else {
                     text = resources.getString(R.string.download_state_failed_2, info.legacy)
                 }
                 bindState(holder, info, text)
+                // ★ 失败原因（只在内存：DownloadManager.getLastErrorSummary），没有就只显示「N 未完成」
+                val reason = mCallback.downloadManager?.getLastErrorSummary(info.gid)
+                if (!reason.isNullOrEmpty()) {
+                    holder.errorReason.text = resources.getString(R.string.download_failed_reason, reason)
+                    holder.errorReason.visibility = View.VISIBLE
+                }
             }
 
             DownloadInfo.STATE_FINISH -> bindState(
@@ -316,6 +322,7 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
         holder.category.setVisibility(View.VISIBLE)
         holder.readProgress.setVisibility(View.VISIBLE)
         holder.state.setVisibility(View.VISIBLE)
+        holder.errorReason.setVisibility(View.GONE)
         holder.progressBar.setVisibility(View.GONE)
         holder.percent.setVisibility(View.GONE)
         holder.speed.setVisibility(View.GONE)
@@ -337,6 +344,7 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
         holder.category.setVisibility(View.GONE)
         holder.readProgress.setVisibility(View.GONE)
         holder.state.setVisibility(View.GONE)
+        holder.errorReason.setVisibility(View.GONE)
         holder.progressBar.setVisibility(View.VISIBLE)
         holder.percent.setVisibility(View.VISIBLE)
         holder.speed.setVisibility(View.VISIBLE)
@@ -768,6 +776,7 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
         val progressBar: ProgressBar
         val percent: TextView
         val speed: TextView
+        val errorReason: TextView
 
         init {
             thumb = itemView.findViewById<LoadImageView>(R.id.thumb)
@@ -782,6 +791,7 @@ class DownloadAdapter(scene: DownloadsScene, callback: DownloadAdapterCallback) 
             progressBar = itemView.findViewById<ProgressBar>(R.id.progress_bar)
             percent = itemView.findViewById<TextView>(R.id.percent)
             speed = itemView.findViewById<TextView>(R.id.speed)
+            errorReason = itemView.findViewById<TextView>(R.id.error_reason)
 
             // TODO cancel on click listener when select items
             thumb.setOnClickListener(this)

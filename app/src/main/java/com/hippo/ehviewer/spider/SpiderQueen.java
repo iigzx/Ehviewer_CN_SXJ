@@ -1761,6 +1761,7 @@ public final class SpiderQueen implements Runnable {
             for (int i = 0; i < 5; i++) {
                 String imageUrl = null;
                 String localShowKey;
+                error = null;
 
                 // Check show key
                 synchronized (showKeyLock) {
@@ -1866,6 +1867,18 @@ public final class SpiderQueen implements Runnable {
                     try {
                         response = call.execute();
                         targetImageUrl = response.header("location");
+                        if (targetImageUrl == null) {
+                            // ★ fullimg 没 302 = 被拒。两种拒绝都是 200，只能读正文区分原因
+                            ResponseBody rb = response.body();
+                            String msg = rb == null ? null : rb.string();
+                            if (msg != null) {
+                                if (msg.contains("during peak hours")) {
+                                    error = "峰值时段：原图需要 GP";
+                                } else if (msg.contains("image limit")) {
+                                    error = "图片额度已用尽（GP 不足）";
+                                }
+                            }
+                        }
                     } catch (IOException | NoSuchElementException e) {
                         error = "GP不足/Insufficient GP";
                         IOException ioException = new IOException("原图链接获取失败", e);
@@ -1877,7 +1890,9 @@ public final class SpiderQueen implements Runnable {
                 }
 
                 if (targetImageUrl == null) {
-                    error = "GP不足/Insufficient GP";
+                    if (error == null) {
+                        error = "GP不足/Insufficient GP";
+                    }
                     break;
                 }
                 if (DEBUG_LOG) {

@@ -30,6 +30,8 @@ import androidx.annotation.Nullable;
 
 import com.hippo.ehviewer.Analytics;
 import com.hippo.ehviewer.EhDB;
+import com.hippo.ehviewer.GetText;
+import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.dao.DownloadInfo;
@@ -87,6 +89,11 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
     @Nullable
     private DownloadListener mDownloadListener;
     private final List<DownloadInfoListener> mDownloadInfoListeners;
+
+    // ★ 本次下载的页错误计数（原始错误文案 → 次数），只在内存；用于算「失败原因」
+    private final Map<String, Integer> mPageErrorCount = new HashMap<>();
+    // ★ gid → 最近一次失败的原因（一句人话），只在内存、不落盘；重新开始或成功时清
+    private final Map<Long, String> mLastErrorSummary = new HashMap<>();
 
     @Nullable
     private DownloadInfo mCurrentTask;
@@ -309,6 +316,55 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         mDownloadListener = listener;
     }
 
+    /**
+     * 最近一次下载失败的原因（gid → 一句人话）。只在内存：重新开始下载或下载成功即清空。
+     * 给 DownloadService 的失败通知 和 下载列表 展示用。
+     */
+    @Nullable
+    public String getLastErrorSummary(long gid) {
+        return mLastErrorSummary.get(gid);
+    }
+
+    private void recordPageError(@Nullable String error) {
+        if (error == null || error.isEmpty()) {
+            return;
+        }
+        Integer count = mPageErrorCount.get(error);
+        mPageErrorCount.put(error, count == null ? 1 : count + 1);
+    }
+
+    /** 失败最多的那条原始错误文案；没有就 null。 */
+    @Nullable
+    private String topPageError() {
+        String top = null;
+        int topCount = 0;
+        for (Map.Entry<String, Integer> e : mPageErrorCount.entrySet()) {
+            if (e.getValue() > topCount) {
+                topCount = e.getValue();
+                top = e.getKey();
+            }
+        }
+        return top;
+    }
+
+    /**
+     * 把 SpiderQueen 的原始错误文案翻成一句人话。
+     * ★ 只改这里展示用的文案，SpiderQueen 的 mPageErrorMap 原样不动（阅读模式还在用）。
+     */
+    @NonNull
+    public static String describePageError(@Nullable String error) {
+        if (error == null || error.isEmpty()) {
+            return GetText.getString(R.string.error_unknown);
+        }
+        if (error.contains("GP不足") || error.contains("Insufficient GP")) {
+            return GetText.getString(R.string.download_failed_reason_quota);
+        }
+        if ("509".equals(error.trim())) {
+            return GetText.getString(R.string.download_failed_reason_509);
+        }
+        return error;
+    }
+
     private void ensureDownload() {
         if (mCurrentTask != null) {
             // Only one download
@@ -322,6 +378,9 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
             mCurrentTask = info;
             mCurrentSpider = spider;
             spider.addOnSpiderListener(this);
+            // 新任务：清掉上一次的错误计数 / 失败原因
+            mPageErrorCount.clear();
+            mLastErrorSummary.remove(info.gid);
             info.state = DownloadInfo.STATE_DOWNLOAD;
             info.speed = -1;
             info.remaining = -1;
@@ -1155,7 +1214,6 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
         private long mContentLength;
         private long mReceivedSize;
         private int mBytesRead;
-        @SuppressWarnings("unused")
         private String mError;
         private int mFinished;
         private int mDownloaded;
@@ -1254,6 +1312,7 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                 }
                 case TYPE_ON_PAGE_FAILURE: {
                     mSpeedReminder.onDone(mIndex);
+                    recordPageError(mError);
                     DownloadInfo info = mCurrentTask;
                     if (info == null) {
                         Log.e(TAG, "Current task is null, but it should not be");
@@ -1298,6 +1357,13 @@ public class DownloadManager implements SpiderQueen.OnSpiderListener {
                         info.state = DownloadInfo.STATE_FINISH;
                     } else {
                         info.state = DownloadInfo.STATE_FAILED;
+                    }
+                    // 汇总失败原因（给失败通知 / 下载列表用）
+                    if (info.state == DownloadInfo.STATE_FAILED) {
+                        mLastErrorSummary.put(info.gid, describePageError(topPageError()));
+                        mPageErrorCount.clear();
+                    } else {
+                        mLastErrorSummary.remove(info.gid);
                     }
                     // Update in DB
                     EhDB.putDownloadInfo(info);
