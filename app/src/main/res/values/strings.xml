@@ -461,7 +461,6 @@
     <string name="stat_download_done_line_succeeded">Succeeded: %s</string>
     <string name="stat_download_done_line_failed">Failed: %s</string>
     <string name="stat_download_failed_title">Download failed</string>
-    <string name="download_failed_reason">Reason: %s</string>
     <string name="download_failed_reason_quota">Image limit reached (not enough GP)</string>
     <string name="download_failed_reason_509">Image limit reached (509)</string>
     <string name="download_remove_dialog_title">Remove Download Item</string>
